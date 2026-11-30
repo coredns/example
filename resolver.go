@@ -79,11 +79,16 @@ func (e Resolver) ServeDNS(ctx context.Context, w dns.ResponseWriter, r *dns.Msg
 			n := 0
 			for _, rr := range slice {
 				header := rr.Header()
-				// Check if we should KEEP this record
+				// Check if we should KEEP this record (filter out all dnssec related types)
+				// RFC 4034, RFC 5155, and RFC 7344
 				if header.Rrtype != dns.TypeRRSIG &&
 					header.Rrtype != dns.TypeNSEC &&
 					header.Rrtype != dns.TypeDS &&
-					header.Rrtype != dns.TypeDNSKEY {
+					header.Rrtype != dns.TypeDNSKEY &&
+					header.Rrtype != dns.TypeNSEC3 &&
+					header.Rrtype != dns.TypeNSEC3PARAM &&
+					header.Rrtype != dns.TypeCDS &&
+					header.Rrtype != dns.TypeCDNSKEY {
 					slice[n] = rr
 					n++
 				}
