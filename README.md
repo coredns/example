@@ -6,12 +6,15 @@
 
 ## Description
 
-CoreDNS supported resolving trough bthe forward plugin but did not have a dedicated iterative resolver.
-This resolver plugin adds that functionality.
-It supports:
-1. DNSSEC
-2. PQC algorithms
-It does not have a cache, which we will leave for future releases.
+CoreDNS supported resolving trough the forward plugin but did not have a dedicated iterative resolver.
+This resolver plugin adds that functionality. The underlying library has support for DoQ (with 0-RTT) and DoT.
+
+> [!NOTE]
+> By default, we replace the standard `miekg/dns` module with `mr-torgue/dns` which is PQC-enabled.
+> If you don't want this, remove the replace statement (`replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.1`) in `go.mod` and it should use the default.
+
+> [!NOTE]
+> When running `go test`, the mldsa44 tests will fail, unless the replace statement is activated.
 
 ## Compilation
 
