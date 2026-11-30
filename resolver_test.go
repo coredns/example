@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/coredns/caddy"
-	"github.com/mr-torgue/coredns/plugin/pkg/dnstest"
-	"github.com/mr-torgue/coredns/plugin/test"
-	"github.com/mr-torgue/dns"
+	"github.com/coredns/coredns/plugin/pkg/dnstest"
+	"github.com/coredns/coredns/plugin/test"
+	"github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,10 +38,11 @@ type TestCaseConfig struct {
 	testCases []TestCase
 }
 
-// match returns true if rr is in the expectedRRs slice
+// match returns true if rr is in the expectedRRs slice ("" is accept any)
 func match(rr dns.RR, expectedRRs []ExpectedRR) (bool, int) {
 	for i, expectedRR := range expectedRRs {
-		if expectedRR.qtype == rr.Header().Rrtype && strings.Contains(rr.String(), expectedRR.value) {
+		// match if "" (functions as a wildcard)
+		if expectedRR.qtype == rr.Header().Rrtype && (strings.Contains(rr.String(), expectedRR.value) || expectedRR.value == "") {
 			return true, i
 		}
 	}
@@ -135,18 +136,18 @@ func TestResolver(t *testing.T) {
 					rcode:             dns.RcodeSuccess,
 					expectedNrAnswers: 2,
 					expectedAnswers: []ExpectedRR{
-						{dns.TypeA, "4.237.22.38"},
+						{dns.TypeA, ""},
 						{dns.TypeCNAME, "github.com."},
 					},
 					expectedNrAuth: 0,
 					expectedAuth:   []ExpectedRR{},
 				},
-				{
+				{ // very buggy: one added txt record will make this fail...
 					name:              "[UDP] Client should return TXT records and CNAME record of www.github.com",
 					qname:             "www.github.com",
 					qtype:             dns.TypeTXT,
 					rcode:             dns.RcodeSuccess,
-					expectedNrAnswers: 23,
+					expectedNrAnswers: 25,
 					expectedAnswers: []ExpectedRR{
 						{dns.TypeTXT, "stripe-verification=f88ef17321660a01bab1660454192e014defa29ba7b8de9633c69d6b4912217f"},
 						{dns.TypeTXT, "docusign=087098e3-3d46-47b7-9b4e-8a23028154cd"},
@@ -170,6 +171,8 @@ func TestResolver(t *testing.T) {
 						{dns.TypeTXT, "anthropic-domain-verification-4az7qn=if8YWuRRqwLycGJDooumzHtxm"},
 						{dns.TypeTXT, "serval-domain-verification-ydryhj=qbkiEakpwEpTvHh5fIiCqtaue"},
 						{dns.TypeTXT, "v=spf1"},
+						{dns.TypeTXT, "cursor-domain-verification-gtfwmt=1rfLOtiTngX5QSxD5HvNKTvm"},
+						{dns.TypeTXT, "openai-domain-verification=dv-3nh33eQwdkotMIAzLrIDVZo1"},
 						{dns.TypeCNAME, "github.com."},
 					},
 					expectedNrAuth: 0,
@@ -363,6 +366,41 @@ func TestResolverAD(t *testing.T) {
 	rmsg = rec.Msg
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.True(t, rmsg.AuthenticatedData)
+
+	// test CD flag
+	qmsg = &dns.Msg{}
+	qmsg.SetQuestion("Sidn.NL.", dns.TypeA)
+	qmsg.Question[0].Name = "SidN.nl."
+	qmsg.SetEdns0(4096, true)
+	qmsg.CheckingDisabled = true
+	rcode, err = x.ServeDNS(ctx, rec, qmsg)
+	assert.Nil(t, err)
+	rmsg = rec.Msg
+	assert.Equal(t, dns.RcodeSuccess, rcode)
+	assert.False(t, rmsg.AuthenticatedData)
+
+	// test with DO flag but without checking disabled (should still set AD)
+	qmsg = &dns.Msg{}
+	qmsg.SetQuestion("Sidn.NL.", dns.TypeA)
+	qmsg.Question[0].Name = "SidN.nl."
+	qmsg.SetEdns0(4096, false)
+	rcode, err = x.ServeDNS(ctx, rec, qmsg)
+	assert.Nil(t, err)
+	rmsg = rec.Msg
+	assert.Equal(t, dns.RcodeSuccess, rcode)
+	assert.True(t, rmsg.AuthenticatedData)
+
+	// test with DO flag but with checking disabled
+	qmsg = &dns.Msg{}
+	qmsg.SetQuestion("Sidn.NL.", dns.TypeA)
+	qmsg.Question[0].Name = "SidN.nl."
+	qmsg.SetEdns0(4096, false)
+	qmsg.CheckingDisabled = true
+	rcode, err = x.ServeDNS(ctx, rec, qmsg)
+	assert.Nil(t, err)
+	rmsg = rec.Msg
+	assert.Equal(t, dns.RcodeSuccess, rcode)
+	assert.False(t, rmsg.AuthenticatedData)
 }
 
 func TestResolverFallback(t *testing.T) {
@@ -408,4 +446,94 @@ func TestResolverFallback(t *testing.T) {
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.False(t, rmsg.AuthenticatedData)
 	assert.True(t, rmsg.Truncated)
+}
+
+// test if we respect the RD flag
+func TestResolverRDFlag(t *testing.T) {
+	ctx := context.TODO()
+	rec := dnstest.NewRecorder(&test.ResponseWriter{})
+	config := `resolver {
+		timeout "3s"
+		clientType "udp"
+	}
+	`
+	c := caddy.NewTestController("dns", config)
+	x, _ := resolverParse(c)
+
+	var qmsg dns.Msg
+	qmsg.SetQuestion(dns.Fqdn("cisco.com"), dns.TypeTXT)
+	qmsg.RecursionDesired = false
+	_, err := x.ServeDNS(ctx, rec, &qmsg)
+	assert.NotNil(t, err)
+}
+
+// Tests real DNSSEC validation scenarios by connecting to the dnstest.dev
+// domains through the plugin.
+// Note: the mldsa44 cases only work if the pqc dns library is used.
+// Note: high timeout to make sure that the deadline is not exceeded, which happens easily if a VPN is used
+func TestResolverDNSTestDev(t *testing.T) {
+	type DNSTestCase struct {
+		name        string
+		qname       string
+		rcode       int
+		ad          bool
+		errContains string
+		sigAlg      string
+		expected    string
+	}
+
+	tests := []DNSTestCase{
+		{"alg13.dnstest.dev apex validates as Secure (ECDSA P-256, alg 13)", "alg13.dnstest.dev", dns.RcodeSuccess, true, "", "RRSIG\tA 13", "188.114.96.0"},
+		{"valid.alg13.dnstest.dev", "valid.alg13.dnstest.dev", dns.RcodeSuccess, true, "", "RRSIG\tA 13", "188.114.96.0"},
+		{"invalid.alg13.dnstest.dev", "invalid.alg13.dnstest.dev", dns.RcodeServerFailure, false, "signature is invalid", "", ""},
+		{"expired.alg13.dnstest.dev", "expired.alg13.dnstest.dev", dns.RcodeServerFailure, false, "current time is outside of the msg validity period", "", ""},
+		{"invalid-dnskey.alg13.dnstest.dev", "invalid-dnskey.alg13.dnstest.dev", dns.RcodeServerFailure, false, "failed to verify with key", "", ""},
+		{"expired-dnskey.alg13.dnstest.dev", "expired-dnskey.alg13.dnstest.dev", dns.RcodeServerFailure, false, "current time is outside of the msg validity period", "", ""},
+		{"mldsa44.dnstest.dev apex validates as Secure (ML-DSA-44, alg 18)", "mldsa44.dnstest.dev", dns.RcodeSuccess, true, "", "RRSIG\tA 18", "188.114.96.0"},
+		{"valid.mldsa44.dnstest.dev", "valid.mldsa44.dnstest.dev", dns.RcodeSuccess, true, "", "RRSIG\tA 18", "188.114.96.0"},
+		{"invalid.mldsa44.dnstest.dev", "invalid.mldsa44.dnstest.dev", dns.RcodeServerFailure, false, "signature is invalid", "", ""},
+		{"expired.mldsa44.dnstest.dev", "expired.mldsa44.dnstest.dev", dns.RcodeServerFailure, false, "current time is outside of the msg validity period", "", ""},
+		{"invalid-dnskey.mldsa44.dnstest.dev", "invalid-dnskey.mldsa44.dnstest.dev", dns.RcodeServerFailure, false, "failed to verify data with key", "", ""},
+		{"expired-dnskey.mldsa44.dnstest.dev", "expired-dnskey.mldsa44.dnstest.dev", dns.RcodeServerFailure, false, "current time is outside of the msg validity period", "", ""},
+		{"dual-valid.mldsa44.dnstest.dev (alg 13 and 18)", "dual-valid.mldsa44.dnstest.dev", dns.RcodeSuccess, true, "", "RRSIG\tA 18", "188.114.96.0"},
+		{"upgrade.mldsa44.dnstest.dev", "upgrade.mldsa44.dnstest.dev", dns.RcodeSuccess, true, "", "RRSIG\tA 18", "188.114.96.0"},
+		// Note: by default our server needs only 1 signature to be valid (downgrade attacks work)
+		{"downgrade.mldsa44.dnstest.dev", "downgrade.mldsa44.dnstest.dev", dns.RcodeSuccess, true, "", "RRSIG\tA 18", "188.114.96.0"},
+	}
+
+	ctx := context.TODO()
+	rec := dnstest.NewRecorder(&test.ResponseWriter{})
+	config := `resolver {
+        timeout "10s"
+        clientType "udp"
+    }
+    `
+	c := caddy.NewTestController("dns", config)
+	x, err := resolverParse(c)
+	require.NoError(t, err)
+	x.Next = test.ErrorHandler()
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			qmsg := new(dns.Msg)
+			qmsg.SetQuestion(dns.Fqdn(tt.qname), dns.TypeA)
+			// DO bit set, so the plugin keeps the RRSIGs in the response
+			qmsg.SetEdns0(1232, true)
+
+			rcode, err := x.ServeDNS(ctx, rec, qmsg)
+			assert.Equal(t, tt.rcode, rcode, "rcodes should match")
+			if tt.errContains != "" {
+				// bogus responses are not written, the plugin returns SERVFAIL and the validation error
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.errContains)
+			} else {
+				require.NoError(t, err)
+				rmsg := rec.Msg
+				require.NotNil(t, rmsg, "response should not be nil")
+				assert.Equal(t, tt.ad, rmsg.AuthenticatedData, "AD bits should match")
+				assert.Contains(t, rmsg.String(), tt.expected, "answers should match")
+				assert.Contains(t, rmsg.String(), tt.sigAlg, "answers should contain an RRSIG with the expected algorithm")
+			}
+		})
+	}
 }

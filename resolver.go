@@ -8,12 +8,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/mr-torgue/coredns/plugin"
+	"github.com/coredns/coredns/plugin"
 	//"github.com/coredns/coredns/plugin/metrics"
-	clog "github.com/mr-torgue/coredns/plugin/pkg/log"
+	clog "github.com/coredns/coredns/plugin/pkg/log"
 
-	"github.com/mr-torgue/dns"
+	"github.com/miekg/dns"
 	"github.com/mr-torgue/resolver-lib"
+	"github.com/mr-torgue/resolver-lib/dnssec"
 )
 
 // Define log to be a logger with the plugin name in it. This way we can just use log.Info and
@@ -34,8 +35,13 @@ func (e Resolver) ServeDNS(ctx context.Context, w dns.ResponseWriter, r *dns.Msg
 	log.Debugf("Received query: %s\n", r.String())
 
 	// return an error if question is empty or non-existing
-	if r.Question == nil || len(r.Question) == 0 {
+	if r == nil || len(r.Question) == 0 {
 		return dns.RcodeFormatError, nil
+	}
+
+	// we don't recurse if RD is not set
+	if !r.RecursionDesired {
+		return plugin.NextOrFailure(e.Name(), e.Next, ctx, w, r)
 	}
 
 	// create a new question
@@ -46,6 +52,7 @@ func (e Resolver) ServeDNS(ctx context.Context, w dns.ResponseWriter, r *dns.Msg
 	} else {
 		qmsg.SetEdns0(e.udpsize, false)
 	}
+	qmsg.CheckingDisabled = r.CheckingDisabled // if the client does not want to verify, we don't verify
 
 	// get a response
 	rsp := e.R.Exchange(context.Background(), qmsg)
@@ -61,6 +68,8 @@ func (e Resolver) ServeDNS(ctx context.Context, w dns.ResponseWriter, r *dns.Msg
 	}
 	rmsg.Id = r.Id // in case QUIC or TLS is used
 	rmsg.Question = []dns.Question{r.Question[0]}
+	// bit hacky, our resolver does seem to always
+	rmsg.AuthenticatedData = !qmsg.CheckingDisabled && rsp.Auth == dnssec.Secure
 
 	// remove DNSSEC related data from the response if do bit was not set
 	edns0 := r.IsEdns0()
