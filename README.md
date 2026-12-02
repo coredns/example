@@ -11,7 +11,7 @@ This resolver plugin adds that functionality. The underlying library has support
 
 > [!NOTE]
 > By default, we replace the standard `miekg/dns` module with `mr-torgue/dns` which is PQC-enabled.
-> If you don't want this, remove the replace statement (`replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.1`) in `go.mod` and it should use the default.
+> If you don't want this, remove the replace statement (`replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.2`) in `go.mod` and it should use the default.
 
 > [!NOTE]
 > When running `go test`, the mldsa44 tests will fail, unless the replace statement is activated.

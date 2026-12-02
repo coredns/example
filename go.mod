@@ -6,7 +6,7 @@ require (
 	github.com/coredns/caddy v1.1.4
 	github.com/coredns/coredns v1.15.0
 	github.com/miekg/dns v1.1.73
-	github.com/mr-torgue/resolver-lib v1.1.1-0.20261202122918-0dbbb16277f4
+	github.com/mr-torgue/resolver-lib v1.1.1
 	github.com/prometheus/client_golang v1.24.1
 	github.com/stretchr/testify v1.12.1
 )
@@ -22,7 +22,7 @@ require (
 	github.com/hashicorp/go-multierror v1.1.1 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/mattn/go-pointer v0.0.1 // indirect
-	github.com/mr-torgue/go-openssl v1.1.0 // indirect
+	github.com/mr-torgue/go-openssl v1.1.1 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/opentracing/opentracing-go v1.2.0 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
@@ -45,4 +45,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.1
+replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.2
