@@ -23,30 +23,27 @@ func TestSetup(t *testing.T) {
 func TestResolverParse(t *testing.T) {
 
 	tests := []struct {
-		name               string
-		input              string
-		shouldErr          bool
-		expectedDNSSEC     bool
-		expectedTimeout    time.Duration
-		expectedHints      string
-		expectedAnchor     string
-		expectedClientType string
-		expectedFallback   bool
-		expectedTLSVerify  bool
-		expectedPQCMode    bool
-		expectedCache      bool
-		expectedUDPSize    uint16
-		//expectedErr			string
+		name              string
+		input             string
+		shouldErr         bool
+		expectedDNSSEC    bool
+		expectedPQCMode   bool
+		expectedCache     bool
+		expectedUDPSize   uint16
+		expectedProtocols []string
+		expectedTimeouts  []time.Duration // udp, tcp, doq, dot
 
 	}{
 		{
-			name:            "should work with most basic setup",
-			input:           "resolver",
-			shouldErr:       false,
-			expectedDNSSEC:  true,
-			expectedPQCMode: false,
-			expectedCache:   true,
-			expectedUDPSize: 1232,
+			name:              "should work with most basic setup",
+			input:             "resolver",
+			shouldErr:         false,
+			expectedDNSSEC:    true,
+			expectedPQCMode:   false,
+			expectedCache:     true,
+			expectedUDPSize:   1232,
+			expectedProtocols: []string{"udp", "tcp"},
+			expectedTimeouts:  []time.Duration{resolver.DefaultTimeoutUDP, resolver.DefaultTimeoutTCP, resolver.DefaultTimeoutDOQ, resolver.DefaultTimeoutDOT},
 		},
 		{
 			name: "should fail because of non-existent option",
@@ -85,8 +82,7 @@ func TestResolverParse(t *testing.T) {
 			input: `resolver {
 				hints "named.root"
 				anchor "root-anchors.xml"
-				clientType "doq"
-				nofallback
+				clients doq
 				notlsverify
 				nocache
 				notlscache
@@ -96,6 +92,47 @@ func TestResolverParse(t *testing.T) {
 			expectedCache:   false,
 			expectedDNSSEC:  true,
 		},
+		{
+			name: "should set multiple clients in any order",
+			input: `resolver {
+				clients tcp doq udp dot
+			}`,
+			expectedUDPSize:   1232,
+			expectedCache:     true,
+			expectedDNSSEC:    true,
+			expectedProtocols: []string{"doq", "dot", "udp", "tcp"},
+		},
+		{
+			name: "should set a single client",
+			input: `resolver {
+				clients udp
+			}`,
+			expectedUDPSize:   1232,
+			expectedCache:     true,
+			expectedDNSSEC:    true,
+			expectedProtocols: []string{"udp"},
+		},
+		{
+			name: "should set the timeouts per client",
+			input: `resolver {
+				udptimeout 100ms
+				tcptimeout 200ms
+				doqtimeout 300ms
+				dottimeout 4s
+			}`,
+			expectedUDPSize:  1232,
+			expectedCache:    true,
+			expectedDNSSEC:   true,
+			expectedTimeouts: []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 300 * time.Millisecond, 4 * time.Second},
+		},
+		{name: "should fail without clients", input: "resolver {\n clients\n}", shouldErr: true},
+		{name: "should fail on an unknown client", input: "resolver {\n clients udp quic\n}", shouldErr: true},
+		{name: "should fail on an invalid timeout", input: "resolver {\n doqtimeout fast\n}", shouldErr: true},
+		{name: "should fail on a negative timeout", input: "resolver {\n udptimeout -1s\n}", shouldErr: true},
+		{name: "should fail on a missing timeout", input: "resolver {\n dottimeout\n}", shouldErr: true},
+		{name: "should fail on the removed timeout option", input: "resolver {\n timeout 1s\n}", shouldErr: true},
+		{name: "should fail on the removed nofallback option", input: "resolver {\n nofallback\n}", shouldErr: true},
+		{name: "should fail on the removed clientType option", input: "resolver {\n clientType udp\n}", shouldErr: true},
 	}
 
 	for _, test := range tests {
@@ -119,6 +156,21 @@ func TestResolverParse(t *testing.T) {
 				tlsCache := cv.FieldByName("tlsCache")
 				dnsCache := cv.FieldByName("cache")
 				assert.True(t, tlsCache.IsValid())
+				if test.expectedProtocols != nil {
+					protocols := cv.FieldByName("protocols")
+					got := make([]string, protocols.Len())
+					for i := range got {
+						got[i] = protocols.Index(i).String()
+					}
+					assert.Equal(t, test.expectedProtocols, got)
+				}
+				if test.expectedTimeouts != nil {
+					var got []time.Duration
+					for _, name := range []string{"udpTimeout", "tcpTimeout", "doqTimeout", "dotTimeout"} {
+						got = append(got, time.Duration(cv.FieldByName(name).Int()))
+					}
+					assert.Equal(t, test.expectedTimeouts, got)
+				}
 				if test.expectedCache {
 					assert.False(t, tlsCache.IsNil())
 					assert.False(t, dnsCache.IsNil())

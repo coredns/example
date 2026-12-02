@@ -69,8 +69,9 @@ func TestResolverEmptyQuestions(t *testing.T) {
 	ctx := context.TODO()
 	rec := dnstest.NewRecorder(&test.ResponseWriter{})
 	config := `resolver {
-				timeout "5s"
-				clientType "udp"
+				udptimeout "5s"
+				tcptimeout "5s"
+				clients udp tcp
 			}
 	`
 	c := caddy.NewTestController("dns", config)
@@ -105,8 +106,9 @@ func TestResolver(t *testing.T) {
 		{
 			name: "UDP resolver without EDNS",
 			config: `resolver {
-			timeout "5s"
-			clientType "udp"
+			udptimeout "5s"
+			tcptimeout "5s"
+			clients udp tcp
 		}
 			`,
 			shouldErr: false,
@@ -231,8 +233,9 @@ func TestResolver(t *testing.T) {
 		{
 			name: "UDP resolver with timeout issues",
 			config: ` resolver {
-				timeout "1ms"
-				clientType "udp"
+				udptimeout "1ms"
+				tcptimeout "1ms"
+				clients udp tcp
 				udpsize 8192
 			}
 			`,
@@ -295,8 +298,9 @@ func TestResolverAD(t *testing.T) {
 	ctx := context.TODO()
 	rec := dnstest.NewRecorder(&test.ResponseWriter{})
 	config := `resolver {
-		timeout "2s"
-		clientType "udp"
+		udptimeout "2s"
+		tcptimeout "2s"
+		clients udp tcp
 	}
 	`
 	c := caddy.NewTestController("dns", config)
@@ -407,8 +411,9 @@ func TestResolverFallback(t *testing.T) {
 	ctx := context.TODO()
 	rec := dnstest.NewRecorder(&test.ResponseWriter{})
 	config := `resolver {
-		timeout "3s"
-		clientType "udp"
+		udptimeout "3s"
+		tcptimeout "3s"
+		clients udp tcp
 	}
 	`
 	c := caddy.NewTestController("dns", config)
@@ -428,9 +433,8 @@ func TestResolverFallback(t *testing.T) {
 
 	// test no fallback
 	config = `resolver {
-		timeout "5s"
-		clientType "udp"
-		nofallback
+		udptimeout "5s"
+		clients udp
 		nodnssec
 	}
 	`
@@ -453,8 +457,9 @@ func TestResolverRDFlag(t *testing.T) {
 	ctx := context.TODO()
 	rec := dnstest.NewRecorder(&test.ResponseWriter{})
 	config := `resolver {
-		timeout "3s"
-		clientType "udp"
+		udptimeout "3s"
+		tcptimeout "3s"
+		clients udp tcp
 	}
 	`
 	c := caddy.NewTestController("dns", config)
@@ -504,8 +509,9 @@ func TestResolverDNSTestDev(t *testing.T) {
 	ctx := context.TODO()
 	rec := dnstest.NewRecorder(&test.ResponseWriter{})
 	config := `resolver {
-        timeout "10s"
-        clientType "udp"
+        udptimeout "10s"
+        tcptimeout "10s"
+        clients udp tcp
     }
     `
 	c := caddy.NewTestController("dns", config)
