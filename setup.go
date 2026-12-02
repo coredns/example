@@ -2,6 +2,7 @@ package resolver
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -33,11 +34,6 @@ func setup(c *caddy.Controller) error {
 	return nil
 }
 
-func isTimeString(s string) bool {
-	_, err := time.ParseDuration(s)
-	return err == nil
-}
-
 func fileExists(s string) bool {
 	_, err := os.Stat(s)
 	return err == nil
@@ -46,15 +42,17 @@ func fileExists(s string) bool {
 // resolveParse parses the config file. Format:
 //
 //	resolver {
-//	  timeout [TimeString] (default "1s")
-//	  hints [Filename]     (default "named.root")
-//	  anchor [Filename]    (default "root-anchors.xml")
-//	  udpsize: [Uint]      (default 1232)
-//	  dnsport: [Uint]      (default 53)
-//	  doqport: [Uint]      (default 853)
-//	  dotport: [Uint]      (default 8853)
-//	  clientType [String]  (default "udp")
-//	  nofallback
+//	  udptimeout [TimeString]  (default "400ms")
+//	  tcptimeout [TimeString]  (default "1s")
+//	  doqtimeout [TimeString]  (default "600ms")
+//	  dottimeout [TimeString]  (default "1.5s")
+//	  hints [Filename]         (default "named.root")
+//	  anchor [Filename]        (default "root-anchors.xml")
+//	  udpsize: [Uint]          (default 1232)
+//	  dnsport: [Uint]          (default 53)
+//	  doqport: [Uint]          (default 853)
+//	  dotport: [Uint]          (default 853)
+//	  clients [String...]      (default "udp tcp"; any of udp, tcp, doq, dot)
 //	  nodnssec
 //	  notlsverify
 //	  nocache
@@ -69,14 +67,16 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 	var R = new(Resolver)
 	// set default values
 	var (
-		timeout             = "1s"
+		udpTimeout          = resolver.DefaultTimeoutUDP
+		tcpTimeout          = resolver.DefaultTimeoutTCP
+		doqTimeout          = resolver.DefaultTimeoutDOQ
+		dotTimeout          = resolver.DefaultTimeoutDOT
 		hints               = "named.root"
 		anchor              = "root-anchors.xml"
 		dnsPort      uint16 = 53
 		doqPort      uint16 = 853
-		dotPort      uint16 = 8853
-		clientType          = "udp"
-		fallback            = true
+		dotPort      uint16 = 853
+		clients             = []string{"udp", "tcp"}
 		tlsverify           = true
 		dnsCacheSize        = resolver.DefaultCacheSize
 		tlsCacheSize        = resolver.DefaultTLSCacheSize
@@ -89,13 +89,24 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 	for c.Next() {
 		for c.NextBlock() {
 			switch c.Val() {
-			case "timeout":
+			case "udptimeout", "tcptimeout", "doqtimeout", "dottimeout":
+				name := c.Val()
 				if !c.NextArg() {
-					return nil, c.Errf("timeout not provided, format: timeout \"[TIMESTRING]\"")
+					return nil, c.Errf("%s not provided, format: %s \"[TIMESTRING]\"", name, name)
 				}
-				timeout = c.Val()
-				if !isTimeString(timeout) {
-					return nil, c.Errf("invalid duration: %s", timeout)
+				d, err := time.ParseDuration(c.Val())
+				if err != nil || d <= 0 {
+					return nil, c.Errf("invalid duration for %s: %s", name, c.Val())
+				}
+				switch name {
+				case "udptimeout":
+					udpTimeout = d
+				case "tcptimeout":
+					tcpTimeout = d
+				case "doqtimeout":
+					doqTimeout = d
+				case "dottimeout":
+					dotTimeout = d
 				}
 			case "hints":
 				if !c.NextArg() {
@@ -149,24 +160,16 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 					return nil, c.Errf("could not parse unsigned integer %s for dotport: %s", c.Val(), err)
 				}
 				dotPort = uint16(tmpsize)
-			case "clientType":
-				if !c.NextArg() {
-					return nil, c.Errf("client type not provided, format: clientType \"[TYPE]\"")
+			case "clients":
+				clients = c.RemainingArgs()
+				if len(clients) == 0 {
+					return nil, c.Errf("clients not provided, format: clients [udp|tcp|doq|dot]...")
 				}
-				clientType = c.Val()
-				allowedTypes := []string{"udp", "tcp", "dot", "doq"}
-				found := false
-				for _, t := range allowedTypes {
-					if t == clientType {
-						found = true
-						break
+				for _, client := range clients {
+					if !slices.Contains([]string{"udp", "tcp", "doq", "dot"}, client) {
+						return nil, c.Errf("unknown client %q: clients only supports udp, tcp, doq, and dot", client)
 					}
 				}
-				if !found {
-					return nil, c.Errf("client type only supports udp, tcp, dot, or doq")
-				}
-			case "nofallback":
-				fallback = false
 			case "nodnssec":
 				R.DNSSEC = false
 			case "notlsverify":
@@ -184,18 +187,14 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 			}
 		}
 	}
-	timeoutDuration, err := time.ParseDuration(timeout)
-	if err != nil {
-		return nil, c.Errf("invalid duration: %s", timeout)
-	}
 	if logging {
 		var logr = clog.NewWithPlugin("resolver-lib")
 		resolver.SetLogger(logr)
 	}
 	rslvr := resolver.NewResolver(resolver.ConfigBuilder(
-		resolver.WithClient(clientType, fallback),
+		resolver.WithClients(clients...),
 		resolver.WithCustomRoot(hints, anchor),
-		resolver.WithTimeouts(timeoutDuration, timeoutDuration, timeoutDuration, timeoutDuration),
+		resolver.WithTimeouts(udpTimeout, tcpTimeout, dotTimeout, doqTimeout),
 		resolver.WithTLSVerification(tlsverify),
 		resolver.WithPQCMode(pqcmode),
 		resolver.WithUDPSize(R.udpsize),

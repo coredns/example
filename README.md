@@ -47,21 +47,40 @@ make
 The following options are supported:
 ~~~ txt
 resolver {
-	timeout [TimeString] (default "1s")
-	hints [Filename]     (default "named.root")
-	anchor [Filename]    (default "root-anchors.xml")
-	udpsize: [Uint]      (default 1232)
-    dnsport: [Uint]      (default 53)
-    doqport: [Uint]      (default 853)
-	dotport: [Uint]      (default 8853)
-    clientType [String]  (default "udp")
-	nofallback          
-	nodnssec            
-	notlsverify          
-	nocache     
-	notlscache         
-	nopqcmode            
-	log 
+	udptimeout [TimeString]  (default "400ms")
+	tcptimeout [TimeString]  (default "1s")
+	doqtimeout [TimeString]  (default "600ms")
+	dottimeout [TimeString]  (default "1.5s")
+	hints [Filename]         (default "named.root")
+	anchor [Filename]        (default "root-anchors.xml")
+	udpsize: [Uint]          (default 1232)
+	dnsport: [Uint]          (default 53)
+	doqport: [Uint]          (default 853)
+	dotport: [Uint]          (default 853)
+	clients [String...]      (default "udp tcp")
+	nodnssec
+	notlsverify
+	nocache
+	notlscache
+	nopqcmode
+	log
+}
+~~~
+
+`clients` lists the transports used to query authoritative servers, in any order (any of `udp`, `tcp`, `doq`, `dot`):
+
+* only `udp`/`tcp`: UDP first, TCP on error or truncation;
+* only `doq`/`dot`: DoQ first, then DoT, never falling back to unencrypted DNS;
+* both encrypted and unencrypted clients: opportunistic encryption as described in [RFC 9539](https://www.rfc-editor.org/rfc/rfc9539.html).
+  The query is sent over DNS and the encrypted transports at the same time, and the first good answer is used;
+  once a nameserver is known to support DoQ/DoT, queries to it are only sent encrypted.
+
+For example, to opportunistically use DoQ:
+
+~~~ txt
+resolver {
+	clients udp tcp doq
+	doqtimeout 1s
 }
 ~~~
 
