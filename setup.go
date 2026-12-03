@@ -39,6 +39,10 @@ func fileExists(s string) bool {
 	return err == nil
 }
 
+// DefaultQueryTimeout is the default upper bound on resolving one client query.
+// Stub resolvers typically give up after ~5s, so continuing beyond that is wasted work.
+const DefaultQueryTimeout = 5 * time.Second
+
 // resolveParse parses the config file. Format:
 //
 //	resolver {
@@ -46,6 +50,7 @@ func fileExists(s string) bool {
 //	  tcptimeout [TimeString]  (default "1s")
 //	  doqtimeout [TimeString]  (default "600ms")
 //	  dottimeout [TimeString]  (default "1.5s")
+//	  querytimeout [TimeString] (default "5s"; upper bound on resolving one client query)
 //	  hints [Filename]         (default "named.root")
 //	  anchor [Filename]        (default "root-anchors.xml")
 //	  udpsize: [Uint]          (default 1232)
@@ -85,11 +90,12 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 	)
 	R.DNSSEC = true
 	R.udpsize = 1232
+	R.queryTimeout = DefaultQueryTimeout
 
 	for c.Next() {
 		for c.NextBlock() {
 			switch c.Val() {
-			case "udptimeout", "tcptimeout", "doqtimeout", "dottimeout":
+			case "udptimeout", "tcptimeout", "doqtimeout", "dottimeout", "querytimeout":
 				name := c.Val()
 				if !c.NextArg() {
 					return nil, c.Errf("%s not provided, format: %s \"[TIMESTRING]\"", name, name)
@@ -107,6 +113,8 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 					doqTimeout = d
 				case "dottimeout":
 					dotTimeout = d
+				case "querytimeout":
+					R.queryTimeout = d
 				}
 			case "hints":
 				if !c.NextArg() {
