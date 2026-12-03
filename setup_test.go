@@ -32,6 +32,7 @@ func TestResolverParse(t *testing.T) {
 		expectedUDPSize   uint16
 		expectedProtocols []string
 		expectedTimeouts  []time.Duration // udp, tcp, doq, dot
+		expectedQueryTO   time.Duration   // 0: expect DefaultQueryTimeout
 
 	}{
 		{
@@ -125,6 +126,15 @@ func TestResolverParse(t *testing.T) {
 			expectedDNSSEC:   true,
 			expectedTimeouts: []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 300 * time.Millisecond, 4 * time.Second},
 		},
+		{
+			name:            "should set the query timeout",
+			input:           "resolver {\n querytimeout 2500ms\n}",
+			expectedUDPSize: 1232,
+			expectedCache:   true,
+			expectedDNSSEC:  true,
+			expectedQueryTO: 2500 * time.Millisecond,
+		},
+		{name: "should fail on an invalid query timeout", input: "resolver {\n querytimeout 0s\n}", shouldErr: true},
 		{name: "should fail without clients", input: "resolver {\n clients\n}", shouldErr: true},
 		{name: "should fail on an unknown client", input: "resolver {\n clients udp quic\n}", shouldErr: true},
 		{name: "should fail on an invalid timeout", input: "resolver {\n doqtimeout fast\n}", shouldErr: true},
@@ -148,6 +158,11 @@ func TestResolverParse(t *testing.T) {
 				assert.NotNil(t, rslvr, "resolver should not be nil")
 				assert.Equal(t, test.expectedDNSSEC, rslvr.DNSSEC)
 				assert.Equal(t, test.expectedUDPSize, rslvr.udpsize)
+				expectedQueryTO := test.expectedQueryTO
+				if expectedQueryTO == 0 {
+					expectedQueryTO = DefaultQueryTimeout
+				}
+				assert.Equal(t, expectedQueryTO, rslvr.queryTimeout)
 				// CAREFUL: MIGHT BREAK!
 				v := reflect.ValueOf(rslvr.R).Elem()
 				configField := v.FieldByName("config")

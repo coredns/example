@@ -51,6 +51,7 @@ resolver {
 	tcptimeout [TimeString]  (default "1s")
 	doqtimeout [TimeString]  (default "600ms")
 	dottimeout [TimeString]  (default "1.5s")
+	querytimeout [TimeString] (default "5s")
 	hints [Filename]         (default "named.root")
 	anchor [Filename]        (default "root-anchors.xml")
 	udpsize: [Uint]          (default 1232)
@@ -66,6 +67,8 @@ resolver {
 	log
 }
 ~~~
+
+`querytimeout` bounds the total time spent resolving one client query (all iterations, DNSSEC lookups and CNAME chasing). Resolution also stops when CoreDNS cancels the request.
 
 `clients` lists the transports used to query authoritative servers, in any order (any of `udp`, `tcp`, `doq`, `dot`):
 

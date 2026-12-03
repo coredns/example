@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/coredns/coredns/plugin"
 	//"github.com/coredns/coredns/plugin/metrics"
@@ -27,6 +28,9 @@ type Resolver struct {
 	Next    plugin.Handler
 	DNSSEC  bool
 	udpsize uint16
+
+	// queryTimeout bounds the time spent resolving a single client query. 0 means no bound.
+	queryTimeout time.Duration
 }
 
 // ServeDNS implements the plugin.Handler interface. This method gets called when example is used
@@ -54,8 +58,17 @@ func (e Resolver) ServeDNS(ctx context.Context, w dns.ResponseWriter, r *dns.Msg
 	}
 	qmsg.CheckingDisabled = r.CheckingDisabled // if the client does not want to verify, we don't verify
 
+	// Resolve under the server's request context, so work stops if CoreDNS cancels the
+	// request (e.g. a DoQ/DoT connection closes), and bound the total time: there is no
+	// point in finishing a resolution the client has long given up on.
+	if e.queryTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, e.queryTimeout)
+		defer cancel()
+	}
+
 	// get a response
-	rsp := e.R.Exchange(context.Background(), qmsg)
+	rsp := e.R.Exchange(ctx, qmsg)
 	if rsp == nil {
 		return dns.RcodeServerFailure, errors.New("resolver failed: no response received")
 	}
