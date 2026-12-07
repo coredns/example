@@ -83,6 +83,7 @@ func (e Resolver) ServeDNS(ctx context.Context, w dns.ResponseWriter, r *dns.Msg
 	rmsg.Question = []dns.Question{r.Question[0]}
 	// bit hacky, our resolver does seem to always
 	rmsg.AuthenticatedData = rsp.Auth == dnssec.Secure
+	rmsg.Authoritative = false // resolver is not authoritative
 
 	// remove DNSSEC related data from the response if do bit was not set
 	edns0 := r.IsEdns0()

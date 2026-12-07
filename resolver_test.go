@@ -349,6 +349,7 @@ func TestResolverAD(t *testing.T) {
 	rmsg = rec.Msg
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.True(t, rmsg.AuthenticatedData)
+	assert.False(t, rmsg.Authoritative)
 
 	// test for non-DNSSEC domain
 	qmsg = &dns.Msg{}
@@ -359,6 +360,7 @@ func TestResolverAD(t *testing.T) {
 	rmsg = rec.Msg
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.False(t, rmsg.AuthenticatedData)
+	assert.False(t, rmsg.Authoritative)
 
 	// test case
 	qmsg = &dns.Msg{}
@@ -370,6 +372,7 @@ func TestResolverAD(t *testing.T) {
 	rmsg = rec.Msg
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.True(t, rmsg.AuthenticatedData)
+	assert.False(t, rmsg.Authoritative)
 
 	// test CD flag
 	qmsg = &dns.Msg{}
@@ -382,6 +385,7 @@ func TestResolverAD(t *testing.T) {
 	rmsg = rec.Msg
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.False(t, rmsg.AuthenticatedData)
+	assert.False(t, rmsg.Authoritative)
 
 	// test with DO flag but without checking disabled (should still set AD)
 	qmsg = &dns.Msg{}
@@ -393,6 +397,7 @@ func TestResolverAD(t *testing.T) {
 	rmsg = rec.Msg
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.True(t, rmsg.AuthenticatedData)
+	assert.False(t, rmsg.Authoritative)
 
 	// test with DO flag but with checking disabled
 	qmsg = &dns.Msg{}
@@ -405,6 +410,7 @@ func TestResolverAD(t *testing.T) {
 	rmsg = rec.Msg
 	assert.Equal(t, dns.RcodeSuccess, rcode)
 	assert.False(t, rmsg.AuthenticatedData)
+	assert.False(t, rmsg.Authoritative)
 }
 
 func TestResolverFallback(t *testing.T) {
