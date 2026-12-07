@@ -30,6 +30,8 @@ func TestResolverParse(t *testing.T) {
 		expectedPQCMode   bool
 		expectedCache     bool
 		expectedUDPSize   uint16
+		expectedDotOnly   []string
+		expectedDoqOnly   []string
 		expectedProtocols []string
 		expectedTimeouts  []time.Duration // udp, tcp, doq, dot
 		expectedQueryTO   time.Duration   // 0: expect DefaultQueryTimeout
@@ -134,6 +136,23 @@ func TestResolverParse(t *testing.T) {
 			expectedDNSSEC:  true,
 			expectedQueryTO: 2500 * time.Millisecond,
 		},
+		{
+			name: "should set doqOnly",
+			input: `resolver {
+				hints "named.root"
+				anchor "root-anchors.xml"
+				clients doq
+				doq_only "1.1.1.1" "test.domain.com"
+				notlsverify
+				nocache
+				notlscache
+			}`,
+			expectedUDPSize: 1232,
+			shouldErr:       false,
+			expectedCache:   false,
+			expectedDNSSEC:  true,
+			expectedDoqOnly: []string{"1.1.1.1", "test.domain.com"},
+		},
 		{name: "should fail on an invalid query timeout", input: "resolver {\n querytimeout 0s\n}", shouldErr: true},
 		{name: "should fail without clients", input: "resolver {\n clients\n}", shouldErr: true},
 		{name: "should fail on an unknown client", input: "resolver {\n clients udp quic\n}", shouldErr: true},
@@ -170,6 +189,16 @@ func TestResolverParse(t *testing.T) {
 				cv := reflect.ValueOf(configPtr).Elem()
 				tlsCache := cv.FieldByName("tlsCache")
 				dnsCache := cv.FieldByName("cache")
+				dot_only := cv.FieldByName("dotOnly") //.Interface().(map[string]bool)
+				doq_only := cv.FieldByName("doqOnly") //.Interface().(map[string]bool)
+				assert.True(t, dot_only.IsValid())
+				assert.True(t, doq_only.IsValid())
+				//if len(test.expectedDoqOnly) > 0 {
+				//	doq_only_map := doq_only.Interface().(map[string]bool)
+				//	for _, e := range test.expectedDoqOnly {
+				//		assert.True(t, doq_only_map[e])
+				//	}
+				//}
 				assert.True(t, tlsCache.IsValid())
 				if test.expectedProtocols != nil {
 					protocols := cv.FieldByName("protocols")

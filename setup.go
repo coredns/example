@@ -46,24 +46,26 @@ const DefaultQueryTimeout = 5 * time.Second
 // resolveParse parses the config file. Format:
 //
 //	resolver {
-//	  udptimeout [TimeString]  (default "400ms")
-//	  tcptimeout [TimeString]  (default "1s")
-//	  doqtimeout [TimeString]  (default "600ms")
-//	  dottimeout [TimeString]  (default "1.5s")
-//	  querytimeout [TimeString] (default "5s"; upper bound on resolving one client query)
-//	  hints [Filename]         (default "named.root")
-//	  anchor [Filename]        (default "root-anchors.xml")
-//	  udpsize: [Uint]          (default 1232)
-//	  dnsport: [Uint]          (default 53)
-//	  doqport: [Uint]          (default 853)
-//	  dotport: [Uint]          (default 853)
-//	  clients [String...]      (default "udp tcp"; any of udp, tcp, doq, dot)
-//	  nodnssec
-//	  notlsverify
-//	  nocache
-//	  notlscache
-//	  nopqcmode
-//	  log
+//		udptimeout [TimeString]  (default "400ms")
+//		tcptimeout [TimeString]  (default "1s")
+//		doqtimeout [TimeString]  (default "600ms")
+//		dottimeout [TimeString]  (default "1.5s")
+//		querytimeout [TimeString] (default "5s"; upper bound on resolving one client query)
+//		hints [Filename]         (default "named.root")
+//		anchor [Filename]        (default "root-anchors.xml")
+//		udpsize: [Uint]          (default 1232)
+//		dnsport: [Uint]          (default 53)
+//		doqport: [Uint]          (default 853)
+//		dotport: [Uint]          (default 853)
+//		clients [String...]      (default "udp tcp"; any of udp, tcp, doq, dot)
+//		doq_only [String...]     (default ""; IP or Domain)
+//		dot_only [String...]     (default ""; IP or Domain)
+//		nodnssec
+//		notlsverify
+//		nocache
+//		notlscache
+//		nopqcmode
+//		log
 //	}
 //
 // TODO(mr-torgue): tighter checks
@@ -82,6 +84,8 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 		doqPort      uint16 = 853
 		dotPort      uint16 = 853
 		clients             = []string{"udp", "tcp"}
+		doq_only            = []string{}
+		dot_only            = []string{}
 		tlsverify           = true
 		dnsCacheSize        = resolver.DefaultCacheSize
 		tlsCacheSize        = resolver.DefaultTLSCacheSize
@@ -178,6 +182,10 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 						return nil, c.Errf("unknown client %q: clients only supports udp, tcp, doq, and dot", client)
 					}
 				}
+			case "doq_only":
+				doq_only = c.RemainingArgs()
+			case "dot_only":
+				dot_only = c.RemainingArgs()
 			case "nodnssec":
 				R.DNSSEC = false
 			case "notlsverify":
@@ -201,6 +209,8 @@ func resolverParse(c *caddy.Controller) (*Resolver, error) {
 	}
 	rslvr := resolver.NewResolver(resolver.ConfigBuilder(
 		resolver.WithClients(clients...),
+		resolver.WithDoQOnly(doq_only...),
+		resolver.WithDoTOnly(dot_only...),
 		resolver.WithCustomRoot(hints, anchor),
 		resolver.WithTimeouts(udpTimeout, tcpTimeout, dotTimeout, doqTimeout),
 		resolver.WithTLSVerification(tlsverify),

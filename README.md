@@ -59,6 +59,8 @@ resolver {
 	doqport: [Uint]          (default 853)
 	dotport: [Uint]          (default 853)
 	clients [String...]      (default "udp tcp")
+	doq_only [String...]     (default nil)
+	dot_only [String...]     (default nil)
 	nodnssec
 	notlsverify
 	nocache
